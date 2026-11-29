@@ -6,8 +6,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
+import com.quazaar.synker.klient.sync.QuazaarSyncManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -15,6 +20,10 @@ import java.util.Date
 import java.util.Locale
 
 object BackupManager {
+    private const val TAG = "BackupManager"
+    private const val PREF_LAST_AUTO_BACKUP = "last_auto_backup_date"
+    private const val MAX_AUTO_BACKUPS = 7
+    private val autoBackupMutex = Mutex()
 
     /**
      * Saves JSON backup string to the device's public Downloads directory.
@@ -112,5 +121,58 @@ object BackupManager {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Automatically creates a daily JSON backup in app Downloads if today's backup hasn't run yet,
+     * keeping the most recent 7 daily auto-backups.
+     */
+    suspend fun runDailyAutoBackupIfNeeded(
+        context: Context,
+        dbHelper: MusicDatabaseHelper,
+        syncManager: QuazaarSyncManager
+    ) = withContext(Dispatchers.IO) {
+        autoBackupMutex.withLock {
+            try {
+                val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                val prefs = context.getSharedPreferences("synker_prefs", Context.MODE_PRIVATE)
+                if (prefs.getString(PREF_LAST_AUTO_BACKUP, "") == todayStr) {
+                    return@withLock
+                }
+
+                if (dbHelper.getUniqueTracksCount() == 0 && dbHelper.totalListenSeconds.value <= 0L) {
+                    return@withLock
+                }
+
+                val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return@withLock
+                if (!dir.exists()) dir.mkdirs()
+
+                val targetFile = File(dir, "quazaar_data_auto_$todayStr.json")
+                if (!targetFile.exists()) {
+                    val jsonString = syncManager.buildSyncPayload(dbHelper, forceOverride = true)
+                    val formattedJson = JSONObject(jsonString).toString(4)
+                    val tmpFile = File(dir, "quazaar_data_auto_$todayStr.json.tmp")
+                    tmpFile.writeText(formattedJson, Charsets.UTF_8)
+                    if (!tmpFile.renameTo(targetFile)) {
+                        targetFile.writeText(formattedJson, Charsets.UTF_8)
+                        tmpFile.delete()
+                    }
+                    pruneOldAutoBackups(dir)
+                    Log.i(TAG, "Created daily auto-backup: ${targetFile.absolutePath}")
+                }
+
+                prefs.edit().putString(PREF_LAST_AUTO_BACKUP, todayStr).apply()
+            } catch (e: Exception) {
+                Log.w(TAG, "Daily auto-backup failed: ${e.message}")
+            }
+        }
+    }
+
+    private fun pruneOldAutoBackups(dir: File) {
+        val autoFiles = dir.listFiles { f ->
+            f.isFile && f.name.startsWith("quazaar_data_auto_") && f.name.endsWith(".json")
+        } ?: return
+        if (autoFiles.size <= MAX_AUTO_BACKUPS) return
+        autoFiles.sortedBy { it.name }.dropLast(MAX_AUTO_BACKUPS).forEach { it.delete() }
     }
 }

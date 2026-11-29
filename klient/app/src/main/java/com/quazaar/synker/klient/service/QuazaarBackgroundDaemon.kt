@@ -18,6 +18,7 @@ import android.util.Base64
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.quazaar.synker.klient.QuazaarApplication
+import com.quazaar.synker.klient.data.BackupManager
 import kotlinx.coroutines.*
 import java.io.ByteArrayOutputStream
 
@@ -49,6 +50,10 @@ class QuazaarBackgroundDaemon : Service() {
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildForegroundNotification("Active", "Tracking Apple Music playback in background"))
         startContinuousTrackingLoop()
+        serviceScope.launch {
+            val app = QuazaarApplication.instance
+            BackupManager.runDailyAutoBackupIfNeeded(applicationContext, app.databaseHelper, app.syncManager)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

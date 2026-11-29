@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.util.Base64
 import android.util.Log
 import com.quazaar.synker.klient.QuazaarApplication
+import com.quazaar.synker.klient.data.BackupManager
 import com.quazaar.synker.klient.data.MusicDatabaseHelper
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -366,6 +367,9 @@ class QuazaarSyncManager(private val context: Context) {
                 delay(syncIntervalSeconds * 1000L)
                 performSync()
                 fetchGlobalSummary()
+                val dbHelper = (context.applicationContext as? QuazaarApplication)?.databaseHelper
+                    ?: QuazaarApplication.instance.databaseHelper
+                BackupManager.runDailyAutoBackupIfNeeded(context, dbHelper, this@QuazaarSyncManager)
             }
         }
     }
