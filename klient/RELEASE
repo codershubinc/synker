@@ -4,8 +4,8 @@
 VERSION=0.0.2
 CHANNEL=beta
 VERSION_CODE=2
-RELEASE_NAME="Liquid Music"
-CODENAME=liquid
+RELEASE_NAME="Electron"
+CODENAME=electron
 APPLICATION_ID="com.quazaar.synker.klient"
 MIN_SDK=26
 TARGET_SDK=35
