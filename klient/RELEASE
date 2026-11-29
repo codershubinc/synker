@@ -1,9 +1,9 @@
 # Synker Android Client Release & Version Metadata
 # Format: KEY=VALUE (Standard POSIX / Java properties compatible)
 
-VERSION=0.0.2
+VERSION=0.0.3
 CHANNEL=beta
-VERSION_CODE=2
+VERSION_CODE=3
 RELEASE_NAME="Liquid Music"
 CODENAME=liquid
 APPLICATION_ID="com.quazaar.synker.klient"
