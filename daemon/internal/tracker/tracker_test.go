@@ -1,10 +1,12 @@
 package tracker
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestSplitArtists(t *testing.T) {
@@ -78,5 +80,76 @@ func TestSQLiteTracker(t *testing.T) {
 	dbFile := filepath.Join(tempDir, "music_history.db")
 	if _, err := os.Stat(dbFile); err != nil {
 		t.Errorf("SQLite database file not created: %v", err)
+	}
+}
+
+func TestGetDeviceSyncPayloadIncludesDailyStats(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "quazaar_test_daily_*")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	tr, err := NewMusicTracker(tempDir)
+	if err != nil {
+		t.Fatalf("Failed to initialize tracker: %v", err)
+	}
+	defer tr.Close()
+
+	err = tr.SyncDeviceData(DeviceSyncPayload{
+		DeviceID:            "dev-1",
+		DeviceName:          "Test Phone",
+		OverrideServerStats: true,
+		DailyStats: []SyncedDailyStat{
+			{Date: "2026-11-28", TotalSeconds: 1200, PlayCount: 6},
+			{Date: "2026-11-29", TotalSeconds: 540, PlayCount: 3},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SyncDeviceData failed: %v", err)
+	}
+
+	payload, err := tr.GetDeviceSyncPayload("dev-1")
+	if err != nil {
+		t.Fatalf("GetDeviceSyncPayload failed: %v", err)
+	}
+	if len(payload.DailyStats) != 2 {
+		t.Fatalf("Expected 2 daily_stats rows, got %d", len(payload.DailyStats))
+	}
+	if payload.DailyStats[0].Date != "2026-11-28" || payload.DailyStats[0].TotalSeconds != 1200 || payload.DailyStats[0].PlayCount != 6 {
+		t.Errorf("Unexpected first daily stat: %+v", payload.DailyStats[0])
+	}
+}
+
+func TestRunDailyBackupIfNeeded(t *testing.T) {
+	tempDir := t.TempDir()
+	tr, err := NewMusicTracker(tempDir)
+	if err != nil {
+		t.Fatalf("Failed to initialize tracker: %v", err)
+	}
+	defer tr.Close()
+
+	// Seed older backups to verify retention pruning (keep 7)
+	backupDir := filepath.Join(tempDir, "backups")
+	for i := 1; i <= 8; i++ {
+		oldDate := fmt.Sprintf("2026-01-%02d", i)
+		_ = os.WriteFile(filepath.Join(backupDir, fmt.Sprintf("music_history_%s.db", oldDate)), []byte("old"), 0644)
+		_ = os.WriteFile(filepath.Join(backupDir, fmt.Sprintf("music_history_%s.json", oldDate)), []byte("{}"), 0644)
+	}
+
+	if err := tr.RunDailyBackupIfNeeded(); err != nil {
+		t.Fatalf("RunDailyBackupIfNeeded failed: %v", err)
+	}
+
+	today := time.Now().Format("2006-01-02")
+	for _, ext := range []string{".db", ".json"} {
+		todayPath := filepath.Join(backupDir, fmt.Sprintf("music_history_%s%s", today, ext))
+		if _, err := os.Stat(todayPath); err != nil {
+			t.Errorf("Expected today's backup %s to exist: %v", todayPath, err)
+		}
+		matches, _ := filepath.Glob(filepath.Join(backupDir, "music_history_????-??-??"+ext))
+		if len(matches) != 7 {
+			t.Errorf("Expected 7 retained %s backups, got %d", ext, len(matches))
+		}
 	}
 }
