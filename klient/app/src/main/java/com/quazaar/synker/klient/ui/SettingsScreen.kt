@@ -51,6 +51,7 @@ fun SettingsScreen(
 
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var pendingRestoreFile by remember { mutableStateOf<File?>(null) }
+    var pendingServerPull by remember { mutableStateOf(false) }
     var showConfirmDialog by remember { mutableStateOf(false) }
     var confirmDialogMessage by remember { mutableStateOf("") }
 
@@ -79,6 +80,7 @@ fun SettingsScreen(
         if (uri != null) {
             pendingRestoreUri = uri
             pendingRestoreFile = null
+            pendingServerPull = false
             confirmDialogMessage = "Restore data from selected file? This will replace your current local tracks and play logs."
             showConfirmDialog = true
         }
@@ -90,6 +92,7 @@ fun SettingsScreen(
                 showConfirmDialog = false
                 pendingRestoreUri = null
                 pendingRestoreFile = null
+                pendingServerPull = false
             },
             title = {
                 Text(
@@ -111,33 +114,46 @@ fun SettingsScreen(
                         showConfirmDialog = false
                         val uri = pendingRestoreUri
                         val file = pendingRestoreFile
+                        val isServerPull = pendingServerPull
                         coroutineScope.launch {
                             isProcessing = true
-                            syncStatus = "Restoring data from backup..."
+                            syncStatus = if (isServerPull) "Pulling data from daemon server..." else "Restoring data from backup..."
                             isStatusError = false
                             try {
-                                val jsonString = when {
-                                    uri != null -> {
-                                        val readRes = BackupManager.readBackupFromUri(context, uri)
-                                        if (readRes.isFailure) {
-                                            throw (readRes.exceptionOrNull() ?: Exception("Failed to read file"))
-                                        }
-                                        readRes.getOrThrow()
+                                if (isServerPull) {
+                                    val success = syncManager.pullDataFromServer(dbHelper)
+                                    if (success) {
+                                        syncStatus = "Successfully restored database from daemon server!"
+                                        isStatusError = false
+                                        onDataRestored()
+                                    } else {
+                                        syncStatus = syncManager.syncStatus.value
+                                        isStatusError = true
                                     }
-                                    file != null -> file.readText()
-                                    else -> throw Exception("No backup source specified")
-                                }
-
-                                val result = dbHelper.restoreDataFromJson(jsonString)
-                                if (result.success) {
-                                    syncStatus = "Successfully restored ${result.tracksCount} tracks and ${result.playsCount} play logs!"
-                                    isStatusError = false
-                                    onDataRestored()
-                                    // Refresh latest backup file reference
-                                    latestBackupFile = BackupManager.findLatestBackupFile(context)
                                 } else {
-                                    syncStatus = "Restore failed: ${result.errorMessage}"
-                                    isStatusError = true
+                                    val jsonString = when {
+                                        uri != null -> {
+                                            val readRes = BackupManager.readBackupFromUri(context, uri)
+                                            if (readRes.isFailure) {
+                                                throw (readRes.exceptionOrNull() ?: Exception("Failed to read file"))
+                                            }
+                                            readRes.getOrThrow()
+                                        }
+                                        file != null -> file.readText()
+                                        else -> throw Exception("No backup source specified")
+                                    }
+
+                                    val result = dbHelper.restoreDataFromJson(jsonString)
+                                    if (result.success) {
+                                        syncStatus = "Successfully restored ${result.tracksCount} tracks and ${result.playsCount} play logs!"
+                                        isStatusError = false
+                                        onDataRestored()
+                                        // Refresh latest backup file reference
+                                        latestBackupFile = BackupManager.findLatestBackupFile(context)
+                                    } else {
+                                        syncStatus = "Restore failed: ${result.errorMessage}"
+                                        isStatusError = true
+                                    }
                                 }
                             } catch (e: Exception) {
                                 syncStatus = "Error restoring data: ${e.message}"
@@ -146,6 +162,7 @@ fun SettingsScreen(
                                 isProcessing = false
                                 pendingRestoreUri = null
                                 pendingRestoreFile = null
+                                pendingServerPull = false
                             }
                         }
                     },
@@ -160,6 +177,7 @@ fun SettingsScreen(
                         showConfirmDialog = false
                         pendingRestoreUri = null
                         pendingRestoreFile = null
+                        pendingServerPull = false
                     }
                 ) {
                     Text("Cancel", color = AppleTextSecondary)
@@ -399,21 +417,11 @@ fun SettingsScreen(
                     // Option C: Pull & Restore from Server
                     OutlinedButton(
                         onClick = {
-                            coroutineScope.launch {
-                                isProcessing = true
-                                syncStatus = "Pulling data from daemon server..."
-                                isStatusError = false
-                                val success = syncManager.pullDataFromServer(dbHelper)
-                                if (success) {
-                                    syncStatus = "Successfully restored database from daemon server!"
-                                    isStatusError = false
-                                    onDataRestored()
-                                } else {
-                                    syncStatus = "Failed to pull data from server. Ensure daemon is reachable."
-                                    isStatusError = true
-                                }
-                                isProcessing = false
-                            }
+                            pendingRestoreUri = null
+                            pendingRestoreFile = null
+                            pendingServerPull = true
+                            confirmDialogMessage = "Pull & restore data from daemon server? This will replace your current local tracks, play logs, and daily stats with the server's copy for this device."
+                            showConfirmDialog = true
                         },
                         enabled = !isProcessing,
                         modifier = Modifier.fillMaxWidth().height(48.dp),
