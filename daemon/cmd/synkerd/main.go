@@ -236,6 +236,10 @@ func main() {
 	}
 	defer musicTracker.Close()
 
+	backupStopCh := make(chan struct{})
+	go musicTracker.StartDailyAutoBackup(backupStopCh)
+	defer close(backupStopCh)
+
 	// 2. Initialize and start Discovery Service (zeroconf mDNS advertising _quazaar._tcp)
 	discoveryService := discovery.NewDiscoveryService(hostName, *name, *port)
 	if err := discoveryService.StartBroadcasting(); err != nil {
