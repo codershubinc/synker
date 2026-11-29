@@ -20,55 +20,6 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.*
 
-data class TrackStat(
-    val songId: String,
-    val title: String,
-    val artists: List<String>,
-    val album: String = "",
-    val playCount: Int,
-    val firstPlayed: Long,
-    val lastPlayed: Long,
-    val artworkPath: String? = null,
-    val totalSeconds: Long = 0L
-)
-
-data class PlayLog(
-    val id: Long,
-    val songId: String,
-    val title: String,
-    val artists: List<String>,
-    val album: String = "",
-    val timestamp: Long,
-    val artworkPath: String? = null
-)
-
-data class CurrentlyPlaying(
-    val songId: String,
-    val title: String,
-    val artists: List<String>,
-    val album: String = "",
-    val isPlaying: Boolean = true,
-    val artworkPath: String? = null,
-    val firstDetectedAt: Long = System.currentTimeMillis(),
-    val isCommitted: Boolean = false,
-    val currentSongSeconds: Long = 0L
-)
-
-data class DayStat(
-    val date: String,          // e.g. "2026-09-27"
-    val dayLabel: String,      // e.g. "Today", "Yesterday", "Sat, Sep 26"
-    val totalSeconds: Long,    // total seconds listened on that day
-    val playCount: Int         // plays recorded on that day
-)
-
-data class RestoreResult(
-    val success: Boolean,
-    val tracksCount: Int = 0,
-    val playsCount: Int = 0,
-    val totalSeconds: Long = 0L,
-    val errorMessage: String? = null
-)
-
 class MusicDatabaseHelper(private val context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
 
     companion object {
@@ -605,12 +556,26 @@ class MusicDatabaseHelper(private val context: Context) : SQLiteOpenHelper(conte
         db.beginTransaction()
         try {
             val json = org.json.JSONObject(jsonStr)
+            val tracks = json.optJSONArray("tracks")
+            val plays = json.optJSONArray("plays")
+            val dailyStats = json.optJSONArray("daily_stats")
+            val totalSec = json.optLong("total_seconds", 0L)
+
+            val hasTracks = tracks != null && tracks.length() > 0
+            val hasPlays = plays != null && plays.length() > 0
+            val hasDailyStats = dailyStats != null && dailyStats.length() > 0
+            if (!hasTracks && !hasPlays && !hasDailyStats && totalSec <= 0L) {
+                return@withContext RestoreResult(
+                    success = false,
+                    errorMessage = "No listening data found in restore payload"
+                )
+            }
+
             db.execSQL("DELETE FROM $TABLE_TRACKS")
             db.execSQL("DELETE FROM $TABLE_PLAY_LOGS")
             db.execSQL("DELETE FROM $TABLE_DAILY_STATS")
             
             var restoredTracks = 0
-            val tracks = json.optJSONArray("tracks")
             if (tracks != null) {
                 for (i in 0 until tracks.length()) {
                     val t = tracks.getJSONObject(i)
@@ -637,7 +602,6 @@ class MusicDatabaseHelper(private val context: Context) : SQLiteOpenHelper(conte
             }
             
             var restoredPlays = 0
-            val plays = json.optJSONArray("plays")
             if (plays != null) {
                 for (i in 0 until plays.length()) {
                     val p = plays.getJSONObject(i)
@@ -655,7 +619,6 @@ class MusicDatabaseHelper(private val context: Context) : SQLiteOpenHelper(conte
             }
 
             // Restore daily stats if present
-            val dailyStats = json.optJSONArray("daily_stats")
             if (dailyStats != null && dailyStats.length() > 0) {
                 for (i in 0 until dailyStats.length()) {
                     val ds = dailyStats.getJSONObject(i)
@@ -670,25 +633,29 @@ class MusicDatabaseHelper(private val context: Context) : SQLiteOpenHelper(conte
                 // Reconstruct daily stats from plays if not explicitly provided in JSON
                 val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
                 val dayPlaysMap = mutableMapOf<String, Int>()
+                val daySecondsMap = mutableMapOf<String, Long>()
                 for (i in 0 until plays.length()) {
                     val p = plays.getJSONObject(i)
                     val ts = p.optLong("timestamp", 0L)
                     if (ts > 0L) {
                         val dStr = dayFormat.format(Date(ts))
                         dayPlaysMap[dStr] = (dayPlaysMap[dStr] ?: 0) + 1
+                        val durSec = p.optLong("duration_ms", 0L) / 1000L
+                        if (durSec > 0L) {
+                            daySecondsMap[dStr] = (daySecondsMap[dStr] ?: 0L) + durSec
+                        }
                     }
                 }
                 for ((dStr, count) in dayPlaysMap) {
                     val cv = ContentValues().apply {
                         put(COL_DAY_DATE, dStr)
-                        put(COL_DAY_SECONDS, 0L)
+                        put(COL_DAY_SECONDS, daySecondsMap[dStr] ?: 0L)
                         put(COL_DAY_PLAYS, count)
                     }
                     db.insertWithOnConflict(TABLE_DAILY_STATS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
                 }
             }
 
-            val totalSec = json.optLong("total_seconds", 0L)
             db.execSQL("INSERT OR REPLACE INTO $TABLE_META (key, value) VALUES (?, ?)", arrayOf(KEY_TOTAL_SECONDS, totalSec))
 
             db.setTransactionSuccessful()
