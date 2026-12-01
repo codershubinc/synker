@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1A1A24"/>
+      <stop offset="0.55" stop-color="#0D0D14"/>
+      <stop offset="1" stop-color="#06060A"/>
+    </linearGradient>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse"
+                    x1="320" y1="260" x2="840" y2="840">
+      <stop offset="0" stop-color="#FF5E74"/>
+      <stop offset="0.48" stop-color="#FA243C"/>
+      <stop offset="1" stop-color="#B90F2B"/>
+    </linearGradient>
+    <linearGradient id="c1" gradientUnits="userSpaceOnUse"
+                    x1="360" y1="260" x2="900" y2="800">
+      <stop offset="0" stop-color="#64D2FF"/>
+      <stop offset="1" stop-color="#5E5CE6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.26" cy="0.18" r="0.78">
+      <stop offset="0" stop-color="#FA243C" stop-opacity="0.34"/>
+      <stop offset="0.5" stop-color="#5E5CE6" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="30"/>
+    </filter>
+  </defs>
+  <rect x="0" y="0" width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1024" height="1024" rx="228" fill="url(#glow)"/>
+  <ellipse cx="512" cy="512" rx="330" ry="330" fill="#FA243C" opacity="0.16" filter="url(#soft)"/>
+  <g>
+    <ellipse cx="359.60" cy="719.09" rx="154.86" ry="117.99" fill="url(#g1)" transform="rotate(-18 359.60 719.09)"/>
+    <path d="M482.50,222.56 L482.50,714.18" fill="none" stroke="url(#g1)" stroke-width="78.66" stroke-linecap="round"/>
+    <path d="M 482.5 222.56 C 671.78 217.64 765.18 303.68 747.98 431.5" fill="none" stroke="url(#g1)" stroke-width="78.66" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M735.69,480.66 L671.78,352.84 L816.80,367.59 Z" fill="url(#g1)"/>
+  </g>
+  <rect x="6" y="6" width="1012" height="1012" rx="222" fill="none" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="3"/>
+</svg>
